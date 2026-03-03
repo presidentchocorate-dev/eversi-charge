@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import "./App.css";
 
 const N = 8;
 const EMPTY = 0;
@@ -112,7 +113,7 @@ function countStones(board) {
   return { black, white, empty };
 }
 
-// ========== CPU評価（ふつう） ==========
+// ===== CPU（ふつう） =====
 const CORNER_SET = new Set(["0,0", "0,7", "7,0", "7,7"]);
 const X_SQUARE_SET = new Set(["1,1", "1,6", "6,1", "6,6"]);
 
@@ -148,7 +149,6 @@ function pickCpuAction({ board, turn, energy, skillNeed, skillBan, difficulty })
   const banned = turn === BLACK ? skillBan.black : skillBan.white;
   const canSkill = !banned && myEnergy >= myNeed;
 
-  // 必殺の使いどころ（ざっくり）
   if (canSkill) {
     const endgame = empty <= 16;
     const veryBehind = oppCount - myCount >= 8;
@@ -253,7 +253,6 @@ export default function App() {
     const otherTurn = other(nextTurn);
     const movesOther = getLegalMoves(nextBoard, otherTurn);
     if (movesOther.size > 0) {
-      // パス＝その人の手番が消費された扱いなので、直後ターン禁止も解除
       consumeSkillBan(nextTurn);
       setMessage(`${formatPlayer(nextTurn)}は置ける場所がないのでパス`);
       return otherTurn;
@@ -267,7 +266,6 @@ export default function App() {
     const flips = legalMoves.get(`${r},${c}`);
     if (!flips) return;
 
-    // 手を打った＝その人の手番が消費されたので、直後ターン禁止を解除
     consumeSkillBan(turn);
 
     const nextBoard = applyMove(board, r, c, turn, flips);
@@ -296,8 +294,8 @@ export default function App() {
     setTurn(nextTurn);
   }
 
-  // ★変更点：必殺を使っても手番は交代しない（このターンに置ける）
-  function useSkillNoAdvance() {
+  // 必殺：反転 → 置ける場所が無ければ相手ターンへ
+  function useSkillNoAdvanceButPassIfNoMove() {
     if (!canUseSkill || winner !== null) return;
 
     const nextBoard = invertAll(board);
@@ -327,11 +325,22 @@ export default function App() {
       return next;
     });
 
-    setMessage(`${formatPlayer(turn)}が必殺「全反転」を発動！（このターンに続けて置けます）`);
-
     const w = decideWinner(nextBoard);
-    if (w) setWinner(w);
-    // ここで setTurn はしない！
+    if (w) {
+      setWinner(w);
+      setMessage(`${formatPlayer(turn)}が必殺「全反転」を発動！`);
+      return;
+    }
+
+    const myMovesAfter = getLegalMoves(nextBoard, turn).size;
+    if (myMovesAfter === 0) {
+      setMessage(`${formatPlayer(turn)}が必殺「全反転」→ 置けないので相手ターンへ`);
+      const nextTurn = maybeAutoPass(nextBoard, other(turn));
+      setTurn(nextTurn);
+      return;
+    }
+
+    setMessage(`${formatPlayer(turn)}が必殺「全反転」を発動！（このターンに続けて置けます）`);
   }
 
   function reset() {
@@ -359,8 +368,7 @@ export default function App() {
       });
 
       if (action.type === "skill") {
-        // 手番は変わらないので、state更新後にもう一度effectが走って「置く」行動になる
-        useSkillNoAdvance();
+        useSkillNoAdvanceButPassIfNoMove();
         return;
       }
       if (action.type === "move") {
@@ -370,7 +378,7 @@ export default function App() {
 
       const nextTurn = maybeAutoPass(board, turn);
       if (nextTurn !== turn) setTurn(nextTurn);
-    }, difficulty === "easy" ? 350 : 550);
+    }, difficulty === "easy" ? 280 : 420);
 
     return () => clearTimeout(t);
   }, [isCpuTurn, board, turn, energy, skillNeed, skillBan, difficulty]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -391,116 +399,147 @@ export default function App() {
   }, [winner, myBanned, myEnergy, myNeed, mode, turn, humanSide]);
 
   return (
-    <div style={{ ...styles.page, "--accent": accent }}>
-      <div style={styles.wrap}>
-        <header style={styles.header}>
-          <div style={styles.brand}>
-            <div style={styles.titleRow}>
-              <div style={styles.title}>リバーシ・チャージ</div>
-              <span style={styles.turnPill}>
-                {winner ? "結果" : `${formatPlayer(turn)}のターン`}
-              </span>
-              {mode === "cpu" && (
-                <span style={styles.cpuPill}>
-                  CPU対戦：{formatPlayer(other(humanSide))}（{difficulty === "easy" ? "かんたん" : "ふつう"}）
-                </span>
-              )}
+    <div className="page" style={{ "--accent": accent }}>
+      <div className="wrap">
+        <header className="header">
+          <div className="brand">
+            <div className="titleRow">
+              <div className="title">リバーシ・チャージ</div>
+              <span className="pill turn">{winner ? "結果" : `${formatPlayer(turn)}のターン`}</span>
             </div>
-            <div style={styles.sub}>
+            <div className="sub">
               必殺コスト：黒 {skillNeed.black} / 白 {skillNeed.white}（使うたび +5、最大20）
-              {skillBan.black || skillBan.white ? " / 直後ターン必殺禁止あり" : ""}
+              {(skillBan.black || skillBan.white) && " / 直後ターン必殺禁止あり"}
             </div>
           </div>
 
-          <button onClick={reset} style={styles.resetBtn}>
+          <button onClick={reset} className="btn ghost">
             リセット
           </button>
         </header>
 
-        <div style={styles.hud}>
-          <div style={styles.scoreGrid}>
-            <div style={styles.scoreCard}>
-              <div style={styles.scoreLabel}>
-                <span style={{ ...styles.miniStone, background: "#111" }} /> 黒
-                {skillBan.black && <span style={styles.lockPill}>次の手番ロック中</span>}
+        <section className="settings">
+          <div className="settingsGrid">
+            <div className="setting">
+              <div className="label">モード</div>
+              <div className="seg">
+                <button className={`segBtn ${mode === "cpu" ? "on" : ""}`} onClick={() => setMode("cpu")}>
+                  CPU
+                </button>
+                <button className={`segBtn ${mode === "pvp" ? "on" : ""}`} onClick={() => setMode("pvp")}>
+                  2人
+                </button>
               </div>
-              <div style={styles.scoreValue}>{counts.black}</div>
-              <div style={styles.energyRow}>
-                <div style={styles.energyText}>Energy</div>
-                <div style={styles.energyBar}>
-                  <div
-                    style={{
-                      ...styles.energyFill,
-                      width: `${(energy.black / skillNeed.black) * 100}%`,
-                    }}
-                  />
+            </div>
+
+            <div className="setting">
+              <div className="label">あなたの色</div>
+              <div className="seg">
+                <button
+                  className={`segBtn ${humanSide === BLACK ? "on" : ""} ${mode !== "cpu" ? "disabled" : ""}`}
+                  disabled={mode !== "cpu"}
+                  onClick={() => setHumanSide(BLACK)}
+                >
+                  黒
+                </button>
+                <button
+                  className={`segBtn ${humanSide === WHITE ? "on" : ""} ${mode !== "cpu" ? "disabled" : ""}`}
+                  disabled={mode !== "cpu"}
+                  onClick={() => setHumanSide(WHITE)}
+                >
+                  白
+                </button>
+              </div>
+            </div>
+
+            <div className="setting">
+              <div className="label">CPU強さ</div>
+              <div className="seg">
+                <button
+                  className={`segBtn ${difficulty === "easy" ? "on" : ""} ${mode !== "cpu" ? "disabled" : ""}`}
+                  disabled={mode !== "cpu"}
+                  onClick={() => setDifficulty("easy")}
+                >
+                  かんたん
+                </button>
+                <button
+                  className={`segBtn ${difficulty === "normal" ? "on" : ""} ${mode !== "cpu" ? "disabled" : ""}`}
+                  disabled={mode !== "cpu"}
+                  onClick={() => setDifficulty("normal")}
+                >
+                  ふつう
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="hud">
+          {/* 黒白カウント */}
+          <div className="scoreGrid">
+            <div className="card">
+              <div className="scoreLabel">
+                <span className="miniStone black" /> 黒
+                {skillBan.black && <span className="miniPill">ロック中</span>}
+              </div>
+              <div className="scoreValue">{counts.black}</div>
+              <div className="energyRow">
+                <div className="energyText">Energy</div>
+                <div className="energyBar">
+                  <div className="energyFill" style={{ width: `${(energy.black / skillNeed.black) * 100}%` }} />
                 </div>
-                <div style={styles.energyNum}>
+                <div className="energyNum">
                   {energy.black}/{skillNeed.black}
                 </div>
               </div>
             </div>
 
-            <div style={styles.scoreCard}>
-              <div style={styles.scoreLabel}>
-                <span
-                  style={{
-                    ...styles.miniStone,
-                    background: "#f5f5f5",
-                    border: "1px solid rgba(0,0,0,0.25)",
-                  }}
-                />{" "}
-                白
-                {skillBan.white && <span style={styles.lockPill}>次の手番ロック中</span>}
+            <div className="card">
+              <div className="scoreLabel">
+                <span className="miniStone white" /> 白
+                {skillBan.white && <span className="miniPill">ロック中</span>}
               </div>
-              <div style={styles.scoreValue}>{counts.white}</div>
-              <div style={styles.energyRow}>
-                <div style={styles.energyText}>Energy</div>
-                <div style={styles.energyBar}>
-                  <div
-                    style={{
-                      ...styles.energyFill,
-                      width: `${(energy.white / skillNeed.white) * 100}%`,
-                    }}
-                  />
+              <div className="scoreValue">{counts.white}</div>
+              <div className="energyRow">
+                <div className="energyText">Energy</div>
+                <div className="energyBar">
+                  <div className="energyFill" style={{ width: `${(energy.white / skillNeed.white) * 100}%` }} />
                 </div>
-                <div style={styles.energyNum}>
+                <div className="energyNum">
                   {energy.white}/{skillNeed.white}
                 </div>
               </div>
             </div>
           </div>
 
-          <div style={styles.stateCard}>
-            <div style={styles.stateTitle}>状態</div>
-            <div style={styles.status}>{statusText}</div>
-            <div style={styles.small}>{message || (isCpuTurn ? "CPU思考中…" : " ")}</div>
-
+          {/* ★必殺ボタンを黒白UIの下に横長で配置 */}
+          <div className="skillBar">
             <button
-              onClick={useSkillNoAdvance}
+              onClick={useSkillNoAdvanceButPassIfNoMove}
               disabled={!canUseSkill || (mode === "cpu" && turn !== humanSide) || winner !== null}
-              style={{
-                ...styles.skillBtn,
-                ...((canUseSkill && !(mode === "cpu" && turn !== humanSide) && winner === null)
-                  ? styles.skillBtnActive
-                  : styles.skillBtnDisabled),
-              }}
+              className={`btn skill wide ${
+                canUseSkill && !(mode === "cpu" && turn !== humanSide) && winner === null ? "active" : "disabled"
+              }`}
               title={skillDisabledReason || "必殺を発動"}
             >
-              <span style={styles.skillIcon}>⚡</span>
-              <span>
-                必殺：全反転 <span style={styles.skillSub}>（必要 Energy {myNeed}）</span>
-              </span>
+              ⚡ 必殺：全反転（必要 Energy {myNeed}）
             </button>
+          </div>
 
-            <div style={styles.tip}>
-              置けるマスは <span style={styles.tipDot} /> で表示
+          {/* 状態 */}
+          <div className="card state">
+            <div className="stateTitle">状態</div>
+            <div className="status">{statusText}</div>
+            <div className="small">{message || (isCpuTurn ? "CPU思考中…" : " ")}</div>
+
+            <div className="tip">
+              置けるマスは <span className="dotLegend" /> で表示
             </div>
           </div>
-        </div>
+        </section>
 
-        <div style={styles.boardWrap}>
-          <div style={styles.board}>
+        <section className="boardWrap">
+          <div className="board">
             {board.map((row, r) =>
               row.map((cell, c) => {
                 const legal = winner === null && legalMoves.has(`${r},${c}`);
@@ -511,237 +550,27 @@ export default function App() {
                     key={`${r}-${c}`}
                     onClick={canClick ? () => applyMoveAndAdvance(r, c) : undefined}
                     disabled={!canClick}
-                    style={{
-                      ...styles.cell,
-                      outline: legal ? `2px solid rgba(255,255,255,0.70)` : "none",
-                      cursor: canClick ? "pointer" : "default",
-                      opacity: winner !== null && legal ? 0.65 : 1,
-                    }}
+                    className={`cell ${legal ? "legal" : ""}`}
                     title={!legal ? "" : canClick ? "ここに置けます" : "CPUの手番です"}
                   >
                     {cell !== EMPTY ? (
-                      <span
-                        style={{
-                          ...styles.stone,
-                          background: cell === BLACK ? "#0a0a0a" : "#f7f7f7",
-                          border:
-                            cell === WHITE
-                              ? "1px solid rgba(0,0,0,0.18)"
-                              : "1px solid rgba(255,255,255,0.06)",
-                        }}
-                      />
+                      <span className={`stone ${cell === BLACK ? "black" : "white"}`} />
                     ) : (
-                      legal && <span style={styles.dot} />
+                      legal && <span className="dot" />
                     )}
                   </button>
                 );
               })
             )}
           </div>
-        </div>
+        </section>
 
-        <footer style={styles.footer}>
-          <div style={styles.note}>
-            {winner ? "リセットで再戦できます。" : "新ルール：必殺を使っても同じターンに置けます。"}
+        <footer className="footer">
+          <div className="note">
+            {winner ? "リセットで再戦できます。" : "必殺ボタンは黒白カウントの下に固定（スマホで崩れない）"}
           </div>
         </footer>
       </div>
     </div>
   );
 }
-
-const styles = {
-  page: {
-    minHeight: "100vh",
-    background:
-      "radial-gradient(1200px 800px at 20% 10%, rgba(125, 211, 252, 0.12), transparent 55%), radial-gradient(900px 700px at 80% 20%, rgba(253, 164, 175, 0.10), transparent 60%), #07101f",
-    color: "#e8eefc",
-    display: "flex",
-    justifyContent: "center",
-    padding: 20,
-    boxSizing: "border-box",
-    fontFamily:
-      'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial, "Noto Sans", "Apple Color Emoji","Segoe UI Emoji"',
-  },
-  wrap: { width: "min(1040px, 100%)" },
-
-  header: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-    gap: 12,
-    marginBottom: 12,
-  },
-  brand: { display: "flex", flexDirection: "column", gap: 6 },
-  titleRow: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" },
-  title: { fontSize: 26, fontWeight: 900, letterSpacing: 0.3 },
-  turnPill: {
-    padding: "6px 10px",
-    borderRadius: 999,
-    border: "1px solid rgba(255,255,255,0.14)",
-    background: "rgba(255,255,255,0.06)",
-    boxShadow: "0 10px 30px rgba(0,0,0,0.22)",
-    fontSize: 13,
-    fontWeight: 800,
-    color: "var(--accent)",
-  },
-  cpuPill: {
-    padding: "6px 10px",
-    borderRadius: 999,
-    border: "1px solid rgba(255,255,255,0.14)",
-    background: "rgba(255,255,255,0.06)",
-    fontSize: 13,
-    fontWeight: 800,
-    opacity: 0.92,
-  },
-  sub: { opacity: 0.82, fontSize: 13, lineHeight: 1.4 },
-
-  resetBtn: {
-    padding: "10px 12px",
-    borderRadius: 14,
-    border: "1px solid rgba(255,255,255,0.14)",
-    background: "rgba(255,255,255,0.06)",
-    color: "#e8eefc",
-    cursor: "pointer",
-    fontWeight: 800,
-  },
-
-  hud: {
-    display: "grid",
-    gridTemplateColumns: "1.25fr 1fr",
-    gap: 12,
-    marginBottom: 14,
-  },
-
-  scoreGrid: {
-    display: "grid",
-    gridTemplateColumns: "1fr 1fr",
-    gap: 12,
-  },
-  scoreCard: {
-    borderRadius: 18,
-    padding: 14,
-    border: "1px solid rgba(255,255,255,0.12)",
-    background: "rgba(255,255,255,0.05)",
-    boxShadow: "0 14px 40px rgba(0,0,0,0.22)",
-  },
-  scoreLabel: {
-    fontSize: 13,
-    opacity: 0.9,
-    display: "flex",
-    alignItems: "center",
-    gap: 8,
-    fontWeight: 800,
-    flexWrap: "wrap",
-  },
-  lockPill: {
-    marginLeft: 6,
-    padding: "3px 8px",
-    borderRadius: 999,
-    border: "1px solid rgba(255,255,255,0.14)",
-    background: "rgba(255,255,255,0.06)",
-    fontSize: 11,
-    fontWeight: 900,
-    opacity: 0.9,
-  },
-  scoreValue: { fontSize: 44, fontWeight: 900, letterSpacing: 0.3, marginTop: 6, lineHeight: 1 },
-  miniStone: { width: 14, height: 14, borderRadius: 999, display: "inline-block" },
-
-  energyRow: { marginTop: 10, display: "grid", gridTemplateColumns: "52px 1fr 62px", gap: 8, alignItems: "center" },
-  energyText: { fontSize: 12, opacity: 0.85, fontWeight: 700 },
-  energyNum: { fontSize: 12, opacity: 0.9, textAlign: "right", fontWeight: 800 },
-  energyBar: {
-    height: 10,
-    borderRadius: 999,
-    background: "rgba(255,255,255,0.08)",
-    border: "1px solid rgba(255,255,255,0.10)",
-    overflow: "hidden",
-  },
-  energyFill: {
-    height: "100%",
-    borderRadius: 999,
-    background: "linear-gradient(90deg, var(--accent), rgba(255,255,255,0.65))",
-  },
-
-  stateCard: {
-    borderRadius: 18,
-    padding: 14,
-    border: "1px solid rgba(255,255,255,0.12)",
-    background: "rgba(255,255,255,0.05)",
-    boxShadow: "0 14px 40px rgba(0,0,0,0.22)",
-    display: "flex",
-    flexDirection: "column",
-    gap: 8,
-  },
-  stateTitle: { fontSize: 12, opacity: 0.8, fontWeight: 800 },
-  status: { fontSize: 18, fontWeight: 900, color: "var(--accent)" },
-  small: { fontSize: 12, opacity: 0.85, minHeight: 16 },
-
-  skillBtn: {
-    marginTop: 6,
-    width: "100%",
-    borderRadius: 18,
-    padding: "14px 14px",
-    border: "1px solid rgba(255,255,255,0.14)",
-    fontWeight: 950,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 10,
-    letterSpacing: 0.2,
-    userSelect: "none",
-  },
-  skillBtnActive: {
-    background: "linear-gradient(135deg, rgba(255, 199, 0, 0.95), rgba(255, 85, 0, 0.95))",
-    color: "#0b0b0b",
-    cursor: "pointer",
-  },
-  skillBtnDisabled: {
-    background: "rgba(255,255,255,0.06)",
-    color: "rgba(232,238,252,0.75)",
-    cursor: "not-allowed",
-  },
-  skillIcon: { fontSize: 18 },
-  skillSub: { fontSize: 12, opacity: 0.85, fontWeight: 900 },
-
-  tip: { marginTop: "auto", fontSize: 12, opacity: 0.85, display: "flex", alignItems: "center", gap: 8 },
-  tipDot: { width: 10, height: 10, borderRadius: 999, background: "rgba(255,255,255,0.70)" },
-
-  boardWrap: {
-    borderRadius: 22,
-    padding: 14,
-    border: "1px solid rgba(255,255,255,0.12)",
-    background: "rgba(255,255,255,0.04)",
-    boxShadow: "0 18px 60px rgba(0,0,0,0.25)",
-  },
-  board: {
-    display: "grid",
-    gridTemplateColumns: `repeat(${N}, 1fr)`,
-    gap: 8,
-  },
-  cell: {
-    width: "100%",
-    aspectRatio: "1 / 1",
-    borderRadius: 14,
-    border: "1px solid rgba(255,255,255,0.12)",
-    background: "linear-gradient(180deg, rgba(38, 184, 120, 0.25), rgba(38, 184, 120, 0.16))",
-    position: "relative",
-    display: "grid",
-    placeItems: "center",
-  },
-  stone: {
-    width: "72%",
-    height: "72%",
-    borderRadius: 9999,
-    boxShadow: "0 10px 22px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.22)",
-  },
-  dot: {
-    width: 10,
-    height: 10,
-    borderRadius: 999,
-    background: "rgba(255,255,255,0.75)",
-  },
-
-  footer: { marginTop: 12, opacity: 0.82, fontSize: 12 },
-  note: { lineHeight: 1.5 },
-};
