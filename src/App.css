@@ -307,3 +307,28 @@ body {
   .hud { grid-template-columns: 1.2fr 1fr; }
   .skillBar { margin-top: -2px; } /* ちょい詰め */
 }
+/* モード切り替えボタン */
+
+.segBtn {
+  padding: 10px 16px;
+  border-radius: 999px;
+  border: none;
+  background: #444;
+  color: white;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+/* オフ状態 */
+.segBtn:hover {
+  background: #666;
+}
+
+/* 選択中（めちゃわかりやすい色） */
+.segBtn.on {
+  background: #22c55e; /* 緑 */
+  color: white;
+  box-shadow: 0 0 0 2px rgba(255,255,255,0.3);
+  transform: scale(1.05);
+}
